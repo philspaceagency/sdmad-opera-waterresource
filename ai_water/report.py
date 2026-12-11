@@ -253,3 +253,72 @@ def timeseries_rain_figure(table, per_date, rain, months, path=None, cols=3, tit
     if path:
         fig.savefig(path, dpi=200)
     return fig
+
+
+# ------------------------------------------------------------------------------------------------ water occurrence within the month
+OCC_CLASSES = [  # (low %, high %, colour, label): share of the month's Sentinel-1 passes on which the pixel was water
+    (100, 100, "#0a14c8", "water on every pass (permanent)"),
+    (75, 99, "#3d7fe0", "water on most passes"),
+    (50, 74, "#8fd3f0", "water on about half the passes"),
+    (1, 49, "#7ccd3c", "water on a few passes (occasional)"),
+]
+
+
+def occurrence_figure(cog_dir, month, outlines=None, path=None, cols=3, title=None):
+    """One panel per site from the month's frequency COG (`*_surfacewaterfreq.tif`): how often each pixel was water over the
+    month's passes, in the classes of OCC_CLASSES (white = never water, grey = not observed), with the area of each class.
+    Shows where the shoreline moved during the month (lighter colours) against the water that stayed (dark blue)."""
+    import matplotlib.pyplot as plt
+    import rasterio
+    from matplotlib.colors import ListedColormap
+    from matplotlib.patches import Patch
+
+    by_name = {s.name: s for s in (outlines or [])}
+    tag = pd.Period(str(month), "M").strftime("%Y%m")
+    files = sorted((d, os.path.join(cog_dir, d, f)) for d in os.listdir(cog_dir) if os.path.isdir(os.path.join(cog_dir, d))
+                   for f in os.listdir(os.path.join(cog_dir, d)) if f"-monthly_{tag}_" in f and f.endswith("_surfacewaterfreq.tif"))
+    if not files:
+        raise FileNotFoundError(f"no *monthly_{tag}_*_surfacewaterfreq.tif under {cog_dir}")
+    n = len(files)
+    cols = min(cols, n)
+    rows = -(-n // cols)
+    fig, axes = plt.subplots(rows, cols, figsize=(4.8 * cols, 5.3 * rows), squeeze=False)
+    colours = ["#ffffff"] + [c[2] for c in OCC_CLASSES] + [NODATA]
+    cmap = ListedColormap(colours)
+    for ax, (site, f) in zip(axes.flat, files):
+        with rasterio.open(f) as s:
+            fr, b, t = s.read(1), s.bounds, s.transform
+        px = abs(t.a * t.e) / 1e6
+        cls = np.zeros(fr.shape, np.uint8)                              # 0 never water
+        for k, (lo, hi, _, _) in enumerate(OCC_CLASSES, start=1):
+            cls[(fr >= lo) & (fr <= hi)] = k
+        cls[fr == 255] = len(colours) - 1
+        ext = (b.left, b.right, b.bottom, b.top)
+        ax.imshow(cls, cmap=cmap, vmin=0, vmax=len(colours) - 1, extent=ext, interpolation="nearest")
+        wet = (fr != 255) & (fr >= 1)
+        if wet.any():
+            rr, cc = np.nonzero(wet)
+            x0, x1 = t.c + t.a * cc.min(), t.c + t.a * (cc.max() + 1)
+            y1, y0 = t.f + t.e * rr.min(), t.f + t.e * (rr.max() + 1)
+            pad = 0.12 * max(x1 - x0, y1 - y0)
+            view = (max(ext[0], x0 - pad), min(ext[1], x1 + pad), max(ext[2], y0 - pad), min(ext[3], y1 + pad))
+        else:
+            view = ext
+        _scalebar(ax, view)
+        ax.set_xlim(view[0], view[1]); ax.set_ylim(view[2], view[3]); ax.set_xticks([]); ax.set_yticks([])
+        perm = (cls == 1).sum() * px
+        part = sum((cls == k).sum() for k in range(2, len(OCC_CLASSES) + 1)) * px
+        st = by_name.get(site)
+        lab = display_label(st.label if st is not None else site.replace("_", " ").title())
+        ax.set_title(f"{lab}\nevery pass {perm:.1f} km², some passes {part:.1f} km²", fontsize=9)
+    for ax in list(axes.flat)[n:]:
+        ax.axis("off")
+    fig.legend(handles=[Patch(facecolor=c, label=l) for _, _, c, l in OCC_CLASSES]
+               + [Patch(facecolor="#ffffff", edgecolor="#999999", label="never water"), Patch(facecolor=NODATA, label="not observed")],
+               loc="lower center", ncol=3, frameon=False, fontsize=9)
+    m = pd.Period(str(month), "M")
+    fig.suptitle(title or f"Surface water occurrence within {m.strftime('%B %Y')} (share of Sentinel-1 passes with water)", fontsize=13)
+    fig.tight_layout(rect=(0, 0.07, 1, 0.95))
+    if path:
+        fig.savefig(path, dpi=200)
+    return fig

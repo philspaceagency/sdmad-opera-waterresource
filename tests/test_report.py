@@ -44,3 +44,17 @@ def test_timeseries_rain_figure_with_and_without_rain(tmp_path):
     assert "low: 6.2 km²" in texts and "250*" in texts                           # October is the low; November not fully covered
     report.timeseries_rain_figure(table, areas, None, months, path=str(tmp_path / "ts0.png"))
     assert (tmp_path / "ts.png").exists() and (tmp_path / "ts0.png").exists()
+
+
+def test_occurrence_figure_classes_from_the_frequency_cog(tmp_path):
+    d = tmp_path / "cog" / "angat_dam"
+    d.mkdir(parents=True)
+    f = np.zeros((200, 200), np.uint8)
+    f[50:150, 50:150] = 100                     # 1 km2 water on every pass
+    f[50:150, 150:160] = 60                     # 0.1 km2 on about half the passes
+    f[:5] = 255
+    with rasterio.open(d / monthly.monthly_cog_name("2026-11", "surfacewaterfreq"), "w", driver="GTiff", width=200, height=200, count=1,
+                       dtype="uint8", nodata=255, crs="EPSG:32651", transform=from_origin(300000, 1650000, 10, 10)) as o:
+        o.write(f, 1)
+    fig = report.occurrence_figure(str(tmp_path / "cog"), "2026-11", path=str(tmp_path / "occ.png"))
+    assert "every pass 1.0 km², some passes 0.1 km²" in [ax.get_title() for ax in fig.axes if ax.get_title()][0]
