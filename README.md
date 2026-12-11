@@ -132,6 +132,10 @@ python scripts/map_water.py --gee-project <project> --start 2024-01-01 --end 202
 python scripts/map_water.py --aoi my_dam.geojson --start ... --end ...                            # another dam
 python scripts/map_water.py --aoi dams.geojson --multiple --start ... --end ...                   # many bodies
 
+# monthly product: ONE month of COGs + a 6-month water-area time series (notebooks/ai_water_monthly.ipynb does the same)
+python scripts/map_monthly.py --month 2026-11 --months 6 --aoi data/ph_dam.gpkg --name-col dam_name \
+        --names "Angat dam" "La Mesa dam" "Magat dam" "San Roque dam" "Ambukalo dam" --gee-project <project>
+
 # the whole country (separate script)
 python scripts/map_nationwide.py --boundary philippines.geojson --prescreen --gee-project <project> \
         --bbox 120.5 14.0 121.5 15.0 --start ... --end ...                                        # a region first, then the country
@@ -148,15 +152,17 @@ python scripts/map_nationwide.py --boundary philippines.geojson --prescreen --ge
 | `ai_water/sites.py` | `Site`, the default (Angat Dam), CSV / vector-file loaders, minimum size, UTM zone, `resolve_aoi`, `load_training_sites` |
 | `ai_water/aoi.py` | rasterise a site's outline to clip results |
 | `ai_water/batch.py` | `map_sites`: many sites, resumable, per-site failure isolation, `areas.csv`, per-direction frequency composite |
+| `ai_water/monthly.py` | `run_monthly`: one report month of extent / frequency COGs per site, water-area time series over the last N months (rasters for the report month only) |
 | `ai_water/nationwide.py` | country boundary, tiles, JRC pre-screen, `run_nationwide`, index, monthly national totals |
 | `ai_water/jrc.py`, `labels.py`, `dataset.py` | JRC from Earth Engine, same-month matching, terrain-corrected labels, per-scene `.npz` + `manifest.jsonl`, `PatchSet`, site splits |
 | `ai_water/terramind_seg.py` | `TerraMindWater` model, training, sliding-window prediction, checkpoints |
 | `ai_water/infer.py` | `load_model`, `infer_scene`, `iter_window` (any dates), `write_result` |
 | `ai_water/synthetic.py` | synthetic scenes (including a valley with radar shadow) and stand-ins for the tests |
 | `data/training_sites.csv` | the six training water bodies |
+| `data/ph_dam.gpkg` | outlines of 16 Philippine dams (field `dam_name`; Ambuklao is spelled `Ambukalo dam`) |
 | `models/` | the small trained model and its model card (see below) |
-| `scripts/` | `build_dataset.py`, `train_terramind.py`, `map_water.py` (individual / listed bodies), `map_nationwide.py` |
-| `notebooks/` | `ai_water_training.ipynb`, `ai_water_inference.ipynb` |
+| `scripts/` | `build_dataset.py`, `train_terramind.py`, `map_water.py` (individual / listed bodies), `map_monthly.py` (monthly product), `map_nationwide.py` |
+| `notebooks/` | `ai_water_training.ipynb`, `ai_water_inference.ipynb`, `ai_water_monthly.ipynb` (monthly product) |
 | `tests/` | offline tests (synthetic data; Earth Engine and Planetary Computer replaced by stand-ins) |
 
 ## Training sites
