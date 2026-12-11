@@ -332,3 +332,101 @@ def occurrence_figure(cog_dir, month, outlines=None, path=None, cols=3, title=No
     if path:
         fig.savefig(path, dpi=200)
     return fig
+
+
+# ------------------------------------------------------------------------------------------------ water extent on chosen dates
+def pick_dates(available, targets):
+    """For each target day, the nearest available Sentinel-1 date not already picked (keeps the order of the targets)."""
+    avail = sorted({pd.Timestamp(d) for d in available})
+    out = []
+    for t in (pd.Timestamp(x) for x in targets):
+        left = [d for d in avail if d not in out]
+        if not left:
+            break
+        out.append(min(left, key=lambda d: (abs(d - t), d)))
+    return sorted(out)
+
+
+def date_extent_figure(per_date_dir, sites_, targets, path=None, title=None):
+    """Rows = sites, columns = the Sentinel-1 dates nearest to `targets` (e.g. the 1st, 10th, 20th and 30th of the month): the
+    water extent of that single date (`<per_date_dir>/<site>/..._weekly_YYYYMMDD_..._surfacewater.tif`, written by a run with
+    write=("water",)), with its date and area. Same window for every date of a site."""
+    import re
+    import matplotlib.pyplot as plt
+    import rasterio
+    from matplotlib.colors import ListedColormap
+    from matplotlib.patches import Patch
+
+    rows = []
+    for st in sites_:
+        d = os.path.join(per_date_dir, st.name)
+        files = {}
+        for f in (os.listdir(d) if os.path.isdir(d) else []):
+            mm = re.search(r"-weekly_(\d{8})_.*_surfacewater\.tif$", f)
+            if mm:
+                files[pd.Timestamp(mm.group(1))] = os.path.join(d, f)
+        if files:
+            rows.append((st, {k: files[k] for k in pick_dates(files, targets)}))
+    if not rows:
+        raise FileNotFoundError(f"no per-date *_surfacewater.tif under {per_date_dir}: run the month with write=('water',)")
+    ncol = max(len(r[1]) for r in rows)
+    fig, axes = plt.subplots(len(rows), ncol, figsize=(3.3 * ncol, 3.6 * len(rows)), squeeze=False)
+    cmap = ListedColormap([LAND, WATER, NODATA])
+    for i, (st, sel) in enumerate(rows):
+        arrs = {}
+        for k, f in sel.items():
+            with rasterio.open(f) as s:
+                a, t, nod = s.read(1), s.transform, s.nodata
+            arrs[k] = np.where(a == nod, 255, a) if nod is not None else a
+        h, w = next(iter(arrs.values())).shape
+        ext = (t.c, t.c + t.a * w, t.f + t.e * h, t.f)
+        any_w = np.zeros((h, w), bool)
+        for a in arrs.values():
+            any_w |= (a == 1)
+        if any_w.any():
+            rr, cc = np.nonzero(any_w)
+            x0, x1 = t.c + t.a * cc.min(), t.c + t.a * (cc.max() + 1)
+            y1, y0 = t.f + t.e * rr.min(), t.f + t.e * (rr.max() + 1)
+            pad = 0.1 * max(x1 - x0, y1 - y0)
+            view = (max(ext[0], x0 - pad), min(ext[1], x1 + pad), max(ext[2], y0 - pad), min(ext[3], y1 + pad))
+        else:
+            view = ext
+        px = abs(t.a * t.e) / 1e6
+        for j in range(ncol):
+            ax = axes[i][j]
+            ax.set_xticks([]); ax.set_yticks([])
+            if j >= len(arrs):
+                ax.axis("off")
+                continue
+            k = sorted(arrs)[j]
+            a = arrs[k]
+            ax.imshow(np.select([a == 1, a == 0], [1, 0], 2), cmap=cmap, vmin=0, vmax=2, extent=ext, interpolation="nearest")
+            ax.set_xlim(view[0], view[1]); ax.set_ylim(view[2], view[3])
+            ax.set_title(f"{k.strftime('%d %b %Y')}\n{(a == 1).sum() * px:.2f} km²", fontsize=9)
+            if j == 0 and len(rows) > 1:
+                ax.set_ylabel(display_label(st.label), fontsize=11)
+        _scalebar(axes[i][0], view)
+    fig.legend(handles=[Patch(color=WATER, label="water"), Patch(color=LAND, label="land"), Patch(color=NODATA, label="no data")],
+               loc="lower center", ncol=3, frameon=False, fontsize=9)
+    one = display_label(rows[0][0].label) + ": " if len(rows) == 1 else ""
+    fig.suptitle(title or f"{one}surface water extent on each satellite date (Sentinel-1)", fontsize=13)
+    fig.tight_layout(rect=(0, 0.06 if len(rows) == 1 else 0.03, 1, 0.9 if len(rows) == 1 else 0.96))
+    if path:
+        fig.savefig(path, dpi=200)
+    return fig
+
+
+def date_extent_figures(per_date_dir, sites_, targets, out_dir, prefix="water_by_date"):
+    """date_extent_figure once per site: one PNG per dam, `<out_dir>/<prefix>_<site>.png`. Returns the paths written."""
+    import matplotlib.pyplot as plt
+    os.makedirs(out_dir, exist_ok=True)
+    paths = []
+    for st in sites_:
+        try:
+            p = os.path.join(out_dir, f"{prefix}_{st.name}.png")
+            fig = date_extent_figure(per_date_dir, [st], targets, path=p)
+            plt.close(fig)
+            paths.append(p)
+        except FileNotFoundError as e:
+            print(f"{st.name}: {e}")
+    return paths

@@ -58,3 +58,40 @@ def test_occurrence_figure_classes_from_the_frequency_cog(tmp_path):
         o.write(f, 1)
     fig = report.occurrence_figure(str(tmp_path / "cog"), "2026-11", path=str(tmp_path / "occ.png"))
     assert "Under water all month: 1.0 km²   |   Only some days: 0.1 km²" in [ax.get_title() for ax in fig.axes if ax.get_title()][0]
+
+
+def test_pick_dates_nearest_and_distinct():
+    av = ["2026-11-05", "2026-11-06", "2026-11-17", "2026-11-18", "2026-11-23", "2026-11-29", "2026-11-30"]
+    got = report.pick_dates(av, ["2026-11-01", "2026-11-10", "2026-11-20", "2026-11-30"])
+    assert [d.strftime("%d") for d in got] == ["05", "06", "18", "30"]
+
+
+def test_date_extent_figure_rows_and_columns(tmp_path):
+    from types import SimpleNamespace
+    d = tmp_path / "pd" / "angat_dam"
+    d.mkdir(parents=True)
+    for day, rows in (("20261105", 50), ("20261117", 80), ("20261129", 100)):
+        a = np.zeros((200, 200), np.uint8)
+        a[50:50 + rows, 50:150] = 1
+        with rasterio.open(d / f"philsa_multimodal-surfacewater-weekly_{day}_v0.1.0_r01_surfacewater.tif", "w", driver="GTiff", width=200,
+                           height=200, count=1, dtype="uint8", crs="EPSG:32651", transform=from_origin(300000, 1650000, 10, 10)) as o:
+            o.write(a, 1)
+    site = SimpleNamespace(name="angat_dam", label="Angat dam")
+    fig = report.date_extent_figure(str(tmp_path / "pd"), [site], ["2026-11-01", "2026-11-15", "2026-11-30"], path=str(tmp_path / "d.png"))
+    titles = [ax.get_title() for ax in fig.axes if ax.get_title()]
+    assert titles == ["05 Nov 2026\n0.50 km²", "17 Nov 2026\n0.80 km²", "29 Nov 2026\n1.00 km²"]
+
+
+def test_one_png_per_dam(tmp_path):
+    from types import SimpleNamespace
+    for name in ("angat_dam", "magat_dam"):
+        d = tmp_path / "pd" / name
+        d.mkdir(parents=True)
+        a = np.zeros((100, 100), np.uint8); a[20:60, 20:60] = 1
+        with rasterio.open(d / "philsa_multimodal-surfacewater-weekly_20261105_v0.1.0_r01_surfacewater.tif", "w", driver="GTiff", width=100,
+                           height=100, count=1, dtype="uint8", crs="EPSG:32651", transform=from_origin(300000, 1650000, 10, 10)) as o:
+            o.write(a, 1)
+    sites_ = [SimpleNamespace(name="angat_dam", label="Angat dam"), SimpleNamespace(name="magat_dam", label="Magat dam"),
+              SimpleNamespace(name="none_dam", label="None dam")]
+    paths = report.date_extent_figures(str(tmp_path / "pd"), sites_, ["2026-11-01"], str(tmp_path / "out"))
+    assert [p.split("/")[-1] for p in paths] == ["water_by_date_angat_dam.png", "water_by_date_magat_dam.png"]
