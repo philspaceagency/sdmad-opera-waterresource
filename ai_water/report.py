@@ -257,10 +257,10 @@ def timeseries_rain_figure(table, per_date, rain, months, path=None, cols=3, tit
 
 # ------------------------------------------------------------------------------------------------ water occurrence within the month
 OCC_CLASSES = [  # (low %, high %, colour, label): share of the month's Sentinel-1 passes on which the pixel was water
-    (100, 100, "#0a14c8", "water on every pass (permanent)"),
-    (75, 99, "#3d7fe0", "water on most passes"),
-    (50, 74, "#8fd3f0", "water on about half the passes"),
-    (1, 49, "#7ccd3c", "water on a few passes (occasional)"),
+    (100, 100, "#0a14c8", "Water all month"),
+    (75, 99, "#3d7fe0", "Water most of the month"),
+    (50, 74, "#8fd3f0", "Water about half the month"),
+    (1, 49, "#7ccd3c", "Water only briefly (shoreline change)"),
 ]
 
 
@@ -310,14 +310,16 @@ def occurrence_figure(cog_dir, month, outlines=None, path=None, cols=3, title=No
         part = sum((cls == k).sum() for k in range(2, len(OCC_CLASSES) + 1)) * px
         st = by_name.get(site)
         lab = display_label(st.label if st is not None else site.replace("_", " ").title())
-        ax.set_title(f"{lab}\nevery pass {perm:.1f} km², some passes {part:.1f} km²", fontsize=9)
+        ax.set_title(f"{lab}\nWater all month: {perm:.1f} km²   |   Part of the month: {part:.1f} km²", fontsize=9)
     for ax in list(axes.flat)[n:]:
         ax.axis("off")
     fig.legend(handles=[Patch(facecolor=c, label=l) for _, _, c, l in OCC_CLASSES]
-               + [Patch(facecolor="#ffffff", edgecolor="#999999", label="never water"), Patch(facecolor=NODATA, label="not observed")],
+               + [Patch(facecolor="#ffffff", edgecolor="#999999", label="Dry land"), Patch(facecolor=NODATA, label="No data")],
                loc="lower center", ncol=3, frameon=False, fontsize=9)
     m = pd.Period(str(month), "M")
-    fig.suptitle(title or f"Surface water occurrence within {m.strftime('%B %Y')} (share of Sentinel-1 passes with water)", fontsize=13)
+    first, last = m.start_time.strftime("%d"), m.end_time.strftime("%d %B %Y")
+    fig.suptitle(title or f"How long each area was under water, {first}–{last}\n"
+                 f"(from every Sentinel-1 satellite image of the month)", fontsize=13)
     fig.tight_layout(rect=(0, 0.07, 1, 0.95))
     if path:
         fig.savefig(path, dpi=200)
