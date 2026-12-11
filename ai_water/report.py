@@ -257,10 +257,10 @@ def timeseries_rain_figure(table, per_date, rain, months, path=None, cols=3, tit
 
 # ------------------------------------------------------------------------------------------------ water occurrence within the month
 OCC_CLASSES = [  # (low %, high %, colour, label): share of the month's Sentinel-1 passes on which the pixel was water
-    (100, 100, "#0a14c8", "Water all month"),
-    (75, 99, "#3d7fe0", "Water most of the month"),
-    (50, 74, "#8fd3f0", "Water about half the month"),
-    (1, 49, "#7ccd3c", "Water only briefly (shoreline change)"),
+    (100, 100, "#0a14c8", "all {d} days"),
+    (75, 99, "#3d7fe0", "about {a}–{b} days"),
+    (50, 74, "#8fd3f0", "about {a}–{b} days"),
+    (1, 49, "#7ccd3c", "fewer than {b1} days (shoreline change)"),
 ]
 
 
@@ -310,17 +310,25 @@ def occurrence_figure(cog_dir, month, outlines=None, path=None, cols=3, title=No
         part = sum((cls == k).sum() for k in range(2, len(OCC_CLASSES) + 1)) * px
         st = by_name.get(site)
         lab = display_label(st.label if st is not None else site.replace("_", " ").title())
-        ax.set_title(f"{lab}\nWater all month: {perm:.1f} km²   |   Part of the month: {part:.1f} km²", fontsize=9)
+        ax.set_title(f"{lab}\nUnder water all month: {perm:.1f} km²   |   Only some days: {part:.1f} km²", fontsize=9)
     for ax in list(axes.flat)[n:]:
         ax.axis("off")
-    fig.legend(handles=[Patch(facecolor=c, label=l) for _, _, c, l in OCC_CLASSES]
-               + [Patch(facecolor="#ffffff", edgecolor="#999999", label="Dry land"), Patch(facecolor=NODATA, label="No data")],
-               loc="lower center", ncol=3, frameon=False, fontsize=9)
     m = pd.Period(str(month), "M")
+    nd = m.days_in_month
+
+    def days_label(lo, hi, tpl):
+        import math
+        a = math.ceil(lo / 100 * nd)
+        nxt = [c[0] for c in OCC_CLASSES if c[0] > hi]                  # the class above starts where this one ends
+        b = (math.ceil(min(nxt) / 100 * nd) - 1) if nxt else nd
+        return "Under water " + tpl.format(d=nd, a=a, b=b, b1=b + 1)
+    fig.legend(handles=[Patch(facecolor=c, label=days_label(lo, hi, l)) for lo, hi, c, l in OCC_CLASSES]
+               + [Patch(facecolor="#ffffff", edgecolor="#999999", label="Dry land (never under water)"), Patch(facecolor=NODATA, label="No data")],
+               loc="lower center", ncol=3, frameon=False, fontsize=9, title="Days under water in the month", title_fontsize=9)
     first, last = m.start_time.strftime("%d"), m.end_time.strftime("%d %B %Y")
-    fig.suptitle(title or f"How long each area was under water, {first}–{last}\n"
-                 f"(from every Sentinel-1 satellite image of the month)", fontsize=13)
-    fig.tight_layout(rect=(0, 0.07, 1, 0.95))
+    fig.suptitle(title or f"How many days each area was under water, {first}–{last}\n"
+                 f"(estimated from the Sentinel-1 satellite images taken every few days during the month)", fontsize=13)
+    fig.tight_layout(rect=(0, 0.09, 1, 0.95))
     if path:
         fig.savefig(path, dpi=200)
     return fig

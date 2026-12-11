@@ -57,4 +57,4 @@ def test_occurrence_figure_classes_from_the_frequency_cog(tmp_path):
                        dtype="uint8", nodata=255, crs="EPSG:32651", transform=from_origin(300000, 1650000, 10, 10)) as o:
         o.write(f, 1)
     fig = report.occurrence_figure(str(tmp_path / "cog"), "2026-11", path=str(tmp_path / "occ.png"))
-    assert "Water all month: 1.0 km²   |   Part of the month: 0.1 km²" in [ax.get_title() for ax in fig.axes if ax.get_title()][0]
+    assert "Under water all month: 1.0 km²   |   Only some days: 0.1 km²" in [ax.get_title() for ax in fig.axes if ax.get_title()][0]
