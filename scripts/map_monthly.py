@@ -7,6 +7,10 @@
 Output under --out/<YYYYMM>/ (see ai_water/monthly.py): cog/<site>/..._surfacewater-monthly_<YYYYMM>_..._surfacewater.tif (1 water,
 0 land, 255 not observed) and ..._surfacewaterfreq.tif, timeseries/monthly_timeseries.csv, report_month.csv, per_date.csv,
 timeseries.png. Only the report month leaves rasters; the earlier months give areas only. Re-running resumes.
+
+    # the report month as per-date products instead of a monthly COG (surfacewater.tif, flags.tif, preview.png, surfacewater.gpkg
+    # per Sentinel-1 date + frequency*.tif, n_obs.tif, under --out/<YYYYMM>/perdate/<site>/), same 6-month time series
+    python scripts/map_monthly.py --month 2026-11 --product per_date --aoi data/ph_dam.gpkg --name-col dam_name --names ... --gee-project <id>
 """
 import argparse
 import os
@@ -33,9 +37,11 @@ def main():
     g.add_argument("--kind", default=None)
     ap.add_argument("--gee-project", default=None)
     o = ap.add_argument_group("product")
+    o.add_argument("--product", default="monthly", choices=list(monthly.PRODUCTS),
+                   help="monthly: COGs of the month (default); per_date: the per-date set for every date of the month, no COGs")
     o.add_argument("--min-freq", type=int, default=monthly.MIN_FREQ, help="%% of the month's observations that must be water (default 50)")
     o.add_argument("--month-write", nargs="*", default=[], choices=list(infer.ALL_OUTPUTS),
-                   help="per-date outputs to keep for the report month too (default none)")
+                   help="per-date outputs to keep for the report month (default: none for monthly, water flags preview gpkg for per_date)")
     o.add_argument("--threshold", type=float, default=0.5)
     o.add_argument("--max-slope", type=float, default=infer.MAX_SLOPE_DEG)
     o.add_argument("--no-landcover", action="store_true")
@@ -56,7 +62,8 @@ def main():
     print("mapping:", ", ".join(s.label for s in chosen))
     base = batch.MapConfig(cache_dir=a.cache, threshold=a.threshold, max_slope_deg=a.max_slope or None, use_landcover=not a.no_landcover,
                            scene=scene.SceneConfig())
-    r = monthly.run_monthly(chosen, model, a.month, a.months, a.out, base, month_write=tuple(a.month_write), min_freq=a.min_freq)
+    r = monthly.run_monthly(chosen, model, a.month, a.months, a.out, base, month_write=tuple(a.month_write), min_freq=a.min_freq,
+                            product=a.product)
     print(r["report"].to_string(index=False))
     if r["failures"]:
         print(f"{len(r['failures'])} failure(s): see failures.csv under {r['out_dir']}")

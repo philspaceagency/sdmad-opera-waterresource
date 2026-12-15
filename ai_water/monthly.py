@@ -16,6 +16,16 @@ but keeps rasters for the report month only:
         timeseries/per_date.csv             every date used
         timeseries/timeseries.png           one panel per site
 
+With product="per_date" the report month is delivered instead as the per-date set of the earlier weekly products (batch.py,
+naming.py), and no monthly COG is written:
+
+    <out_dir>/<YYYYMM>/
+        perdate/<site>/philsa_multimodal-surfacewater-weekly_<YYYYMMDD>_v0.1.0_r01_{surfacewater.tif, flags.tif, preview.png,
+                       surfacewater.gpkg}   one set per Sentinel-1 date of the report month
+        perdate/<site>/frequency.tif, frequency_ascending.tif, frequency_descending.tif, n_obs.tif   the report month's composite
+        perdate/areas.csv
+        timeseries/...             as above
+
 A pixel is water for the month when it was water on at least `min_freq` % (default 50) of its valid observations, the frequency being the
 minimum over the two pass directions (radar shadow, see batch.py). Both runs resume: re-running the same month reads no pass twice.
 """
@@ -30,6 +40,8 @@ import pandas as pd
 from . import batch, naming
 
 MIN_FREQ = 50
+PRODUCTS = ("monthly", "per_date")
+PER_DATE_WRITE = ("water", "flags", "preview", "gpkg")   # the per-date set of the weekly products
 
 
 # ------------------------------------------------------------------------------------------------ months
@@ -191,27 +203,36 @@ def write_timeseries(areas, months, ts_dir, monthly_extent=None):
 
 # ------------------------------------------------------------------------------------------------ the run
 def run_monthly(sites, model, report_month, n_months=6, out_dir="outputs/monthly", base: batch.MapConfig | None = None,
-                month_write=(), min_freq=MIN_FREQ, log=print):
+                month_write=(), min_freq=MIN_FREQ, product="monthly", log=print):
     """Map `sites` for the N months ending with `report_month`, rasters for the report month only (see module docstring).
 
     `base` carries the model / scene settings (threshold, slope rule, device, cache ...); its dates, out_dir, write and
-    composite are set here. `month_write`: per-date outputs to keep for the report month (default none; e.g. ("gpkg",)).
+    composite are set here. `product`: "monthly" (COGs of the month) or "per_date" (the per-date set for every date of the report
+    month, in `perdate/`, no COGs). `month_write`: per-date outputs to keep for the report month (monthly: default none, e.g.
+    ("gpkg",); per_date: default PER_DATE_WRITE).
     Returns a dict with the output folder, the areas, the monthly and report tables, the COG areas and the failures."""
+    if product not in PRODUCTS:
+        raise ValueError(f"product must be one of {PRODUCTS}, not {product!r}")
+    per_date = product == "per_date"
+    if per_date and not month_write:
+        month_write = PER_DATE_WRITE
     base = base or batch.MapConfig()
     months = months_window(report_month, n_months)
     root = os.path.join(out_dir, months[-1].strftime("%Y%m"))
-    series_dir, month_dir = os.path.join(root, "series"), os.path.join(root, "month")
+    series_dir, month_dir = os.path.join(root, "series"), os.path.join(root, "perdate" if per_date else "month")
     failures = []
     if len(months) > 1:
         log(f"series: {_day(months[0])} .. {_day(months[-2], last=True)} (areas only, no rasters)")
         cfg = replace(base, start=_day(months[0]), end=_day(months[-2], last=True), out_dir=series_dir, write=(), composite=False)
         failures += [dict(f, part="series") for f in batch.map_sites(sites, model, cfg, log=log).failures]
-    log(f"report month: {_day(months[-1])} .. {_day(months[-1], last=True)} (monthly composite -> COG)")
+    log(f"report month: {_day(months[-1])} .. {_day(months[-1], last=True)} "
+        + (f"(per-date products {', '.join(month_write)} + composite)" if per_date else "(monthly composite -> COG)"))
     cfg = replace(base, start=_day(months[-1]), end=_day(months[-1], last=True), out_dir=month_dir, write=tuple(month_write), composite=True)
     failures += [dict(f, part="month") for f in batch.map_sites(sites, model, cfg, log=log).failures]
 
-    extent = write_month_cogs(month_dir, os.path.join(root, "cog"), months[-1], min_freq, base.version, base.revision)
+    extent = None if per_date else write_month_cogs(month_dir, os.path.join(root, "cog"), months[-1], min_freq, base.version, base.revision)
     areas = load_areas([os.path.join(series_dir, "areas.csv"), os.path.join(month_dir, "areas.csv")])
     table, report = write_timeseries(areas, months, os.path.join(root, "timeseries"), extent)
     log(f"done: {root}")
-    return {"out_dir": root, "months": months, "areas": areas, "table": table, "report": report, "extent": extent, "failures": failures}
+    return {"out_dir": root, "product": product, "product_dir": month_dir if per_date else os.path.join(root, "cog"), "months": months,
+            "areas": areas, "table": table, "report": report, "extent": extent, "failures": failures}
