@@ -89,3 +89,29 @@ def test_month_without_passes_is_flagged_not_dropped():
     assert list(t["flag"]) == ["no data", "single date", "single date"]
     r = monthly.report_table(t, months)
     assert r.loc[0, "water_km2"] == 8.0 and r.loc[0, "change_vs_2026-10_km2"] == -2.0 and np.isnan(r.loc[0, "change_vs_2026-09_km2"])
+
+
+def test_run_monthly_per_date_product(tmp_path, monkeypatch):
+    """product="per_date": the report month as the weekly per-date set + composite, no COGs; the time series is unchanged."""
+    pytest.importorskip("geopandas")
+    dated_fake(monkeypatch, {"alpha": six_months(1)})
+    base = batch.MapConfig(cache_dir=str(tmp_path / "c"), terrain_source=FLAT)
+    r = monthly.run_monthly([site("alpha")], FakeModel(), "2026-11", 6, str(tmp_path / "out"), base, product="per_date", log=lambda *_: None)
+    root = tmp_path / "out" / "202611"
+    d = root / "perdate" / "alpha"
+    assert r["product_dir"] == str(root / "perdate") and r["extent"] is None
+    assert not (root / "cog").exists() and not (root / "month").exists()
+    assert not list((root / "series").rglob("*.tif"))
+    for day in ("20261104", "20261116", "20261128"):
+        for kind in ("surfacewater.tif", "flags.tif", "preview.png", "surfacewater.gpkg"):
+            assert (d / f"philsa_multimodal-surfacewater-weekly_{day}_v0.1.0_r01_{kind}").is_file(), (day, kind)
+    assert not list(d.glob("*_202610*"))                                       # earlier months: areas only
+    for f in ("frequency.tif", "frequency_ascending.tif", "frequency_descending.tif", "n_obs.tif"):
+        assert (d / f).is_file(), f
+    assert len(r["table"]) == 6 and (root / "timeseries" / "timeseries.png").is_file()
+    assert "extent_cog_km2" not in r["report"].columns
+
+
+def test_run_monthly_rejects_unknown_product(tmp_path):
+    with pytest.raises(ValueError):
+        monthly.run_monthly([site("alpha")], FakeModel(), "2026-11", 6, str(tmp_path), product="weekly")
